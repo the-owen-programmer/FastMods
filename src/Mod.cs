@@ -24,7 +24,7 @@ using Il2CppSLZ.ModIO;
 using Il2CppSLZ.ModIO.ApiModels;
 using Il2ZipArchive = Il2CppSystem.IO.Compression.ZipArchive;
 
-[assembly: MelonInfo(typeof(FastMods.Mod), "FastMods", "1.0.1", "local")]
+[assembly: MelonInfo(typeof(FastMods.Mod), "FastMods", "1.1.0", "local")]
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
 namespace FastMods
