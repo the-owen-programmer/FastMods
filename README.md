@@ -15,7 +15,7 @@ A MelonLoader mod for **BONELAB** (PC-only for now) that replaces slow mod.io do
 
 ## Install
 
-1. [Install the mod using thunderstore](https://example.com/TODO-PLACEHOLDER-REMOVE-ME)
+1. [Install the mod using thunderstore](https://thunderstore.io/c/bonelab/p/owenprogrammers/FastMods/)
 2. Enjoy! It works without any other setup.
 
 **Fusion is optional.** Without it, only the game's own downloader is replaced, which is also slow.
