@@ -1,0 +1,11 @@
+--- a/src/DownloadEngine.cc
++++ b/src/DownloadEngine.cc
+@@ -201,6 +201,8 @@
+   else {
+     auto t =
+         std::chrono::duration_cast<std::chrono::microseconds>(refreshInterval_);
++    // FastMods: cap the idle wait so work added from another thread is noticed within 20 ms instead of up to 1 s
++    if (t.count() > 20000) t = std::chrono::microseconds(20000);
+     tv.tv_sec = t.count() / 1000000;
+     tv.tv_usec = t.count() % 1000000;
+   }

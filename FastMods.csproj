@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>FastMods</AssemblyName>
+    <RootNamespace>FastMods</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <EnableTargetingPackDownload>false</EnableTargetingPackDownload>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS8632;CS0436;CS0618;CA1416</NoWarn>
+    <!-- Default: dependencies fetched by tools/fetch-deps.sh into deps/ plus the committed stubs in stubs/.
+         With BONELAB_DIR set, the real game install is used instead (that is how the stubs are made). -->
+    <GAME>$(BONELAB_DIR)</GAME>
+    <DEPS>$(MSBuildThisFileDirectory)deps</DEPS>
+    <ML>$(DEPS)/MelonLoader/net6</ML>
+    <IL2>$(MSBuildThisFileDirectory)stubs</IL2>
+    <FUSION>$(DEPS)/LabFusion.dll</FUSION>
+    <ML Condition="'$(GAME)' != ''">$(GAME)/MelonLoader/net6</ML>
+    <IL2 Condition="'$(GAME)' != ''">$(GAME)/MelonLoader/Il2CppAssemblies</IL2>
+    <FUSION Condition="'$(GAME)' != ''">$(GAME)/Mods/LabFusion.dll</FUSION>
+    <RT6 Condition="'$(RT6)' == ''">$(DEPS)/netref</RT6>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <RtDll Include="$(RT6)/System*.dll;$(RT6)/netstandard.dll;$(RT6)/mscorlib.dll;$(RT6)/Microsoft.*.dll" Exclude="$(RT6)/*Native*.dll" />
+    <Reference Include="@(RtDll)" />
+    <Reference Include="$(ML)/MelonLoader.dll" />
+    <Reference Include="$(ML)/0Harmony.dll" />
+    <Reference Include="$(ML)/Il2CppInterop.Runtime.dll" />
+    <Reference Include="$(ML)/Il2CppInterop.Common.dll" />
+    <Reference Include="$(IL2)/Il2Cppmscorlib.dll" />
+    <Reference Include="$(IL2)/Il2CppSystem.IO.Compression.dll" />
+    <Reference Include="$(IL2)/Il2CppSLZ.Marrow.dll" />
+    <Reference Include="$(IL2)/Il2CppSLZ.ModIO.dll" />
+    <Reference Include="$(IL2)/Il2CppUniTask.dll" />
+    <Reference Include="$(IL2)/UnityEngine.CoreModule.dll" />
+    <Reference Include="$(FUSION)" Private="false" />
+    <EmbeddedResource Include="native/a2native.dll" LogicalName="a2native.dll" />
+  </ItemGroup>
+</Project>

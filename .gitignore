@@ -1,0 +1,7 @@
+bin/
+obj/
+native/build/
+native/a2native.dll
+*.user
+deps/
+dist/
