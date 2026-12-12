@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# One-step build: dependencies + native aria2 library (if missing) + the mod.   Output: dist/FastMods.dll
+# One-step build: dependencies + native aria2 library (if missing) + the mod.
+#   Output (default): dist/FastMods.dll + dist/a2native.dll (two files; a2native.dll goes in the game's UserLibs folder)
+#   EMBED_NATIVE=1    single-file build instead: a2native.dll embedded in dist/FastMods.dll, extracted at runtime
 #
 # Default: needs no game install. MelonLoader, LabFusion.dll and the .NET 6 reference assemblies are downloaded by
 # tools/fetch-deps.sh, and the game's own assemblies are replaced by the stubs in ./stubs.
@@ -23,7 +25,14 @@ if [ "${REBUILD_NATIVE:-0}" = 1 ] || [ ! -f native/a2native.dll ]; then
   ./native/build-aria2.sh
 fi
 
-dotnet build FastMods.csproj -c Release -o dist
+if [ "${EMBED_NATIVE:-0}" = 1 ]; then EMBED=true; else EMBED=false; fi
+rm -f dist/a2native.dll   # so a single-file build never leaves a stale copy next to it
+dotnet build FastMods.csproj -c Release -p:EmbedNative=$EMBED -o dist
 echo
-echo "built: $(pwd)/dist/FastMods.dll"
-echo "copy it into the game's Mods folder (with r2modman: your profile's Mods folder)"
+if [ "$EMBED" = true ]; then
+  echo "built (single file): $(pwd)/dist/FastMods.dll"
+  echo "copy it into the game's Mods folder (with r2modman: your profile's Mods folder)"
+else
+  echo "built: $(pwd)/dist/FastMods.dll and $(pwd)/dist/a2native.dll"
+  echo "copy FastMods.dll into the game's Mods folder and a2native.dll into its UserLibs folder"
+fi

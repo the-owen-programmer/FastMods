@@ -9,12 +9,14 @@ WORK="${WORK:-$HERE/build}"
 mkdir -p "$WORK" && cd "$WORK"
 
 if [ ! -f aria2.tar.xz ]; then
-  curl -L -o aria2.tar.xz "https://github.com/aria2/aria2/releases/download/release-$VER/aria2-$VER.tar.xz"
+  curl -fL -o aria2.tar.xz "https://github.com/aria2/aria2/releases/download/release-$VER/aria2-$VER.tar.xz"
 fi
 echo "$SHA256  aria2.tar.xz" | sha256sum -c -
 [ -d "aria2-$VER" ] || tar xf aria2.tar.xz
 cd "aria2-$VER"
-patch -p1 -N < "$HERE/patches/0001-short-idle-wait.patch" || true   # already applied on re-runs
+PATCH="$HERE/patches/0001-short-idle-wait.patch"
+# skip only if the patch is verifiably applied already; otherwise apply it, and stop the build if it does not apply
+if patch -p1 -R -s -f --dry-run < "$PATCH" >/dev/null 2>&1; then echo "patch already applied"; else patch -p1 -N < "$PATCH"; fi
 
 if [ ! -f Makefile ]; then
   ./configure --host=x86_64-w64-mingw32 --prefix="$WORK/out" \

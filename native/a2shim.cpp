@@ -4,6 +4,7 @@
 // callers on any thread talk to it through a mutex-guarded queue + snapshot table.
 #include <aria2/aria2.h>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
@@ -33,12 +34,14 @@ struct Snap {
     int64_t total = 0, done = 0, speed = 0;
     int error = 0;
     uint64_t gid = 0;
+    bool finalized = false;  // terminal state seen and stats refreshed one last time
 };
 
 std::mutex mu;
 std::condition_variable cv;
 std::deque<Req> queue;
-std::deque<int> cancels;
+std::deque<uint64_t> cancels;   // gids to remove (already handed to aria2)
+bool initDone = false, initOk = false;
 std::map<int, Snap> snaps;
 std::atomic<bool> running{false}, stopFlag{false};
 std::thread worker;
@@ -48,6 +51,7 @@ int onEvent(aria2::Session*, aria2::DownloadEvent ev, aria2::A2Gid gid, void*) {
     std::lock_guard<std::mutex> l(mu);
     for (auto& kv : snaps) {
         if (kv.second.gid != gid) continue;
+        if (kv.second.finalized) continue;
         if (ev == aria2::EVENT_ON_DOWNLOAD_COMPLETE) kv.second.state = 2;
         else if (ev == aria2::EVENT_ON_DOWNLOAD_ERROR) kv.second.state = 3;
         else if (ev == aria2::EVENT_ON_DOWNLOAD_START) kv.second.state = 1;
@@ -68,9 +72,15 @@ void loop(std::string logPath) {
     gopts.push_back({"file-allocation", "none"});
     gopts.push_back({"max-concurrent-downloads", "16"});
     gopts.push_back({"summary-interval", "0"});
-    if (!logPath.empty()) { gopts.push_back({"log", logPath}); gopts.push_back({"log-level", "info"}); }
+    if (!logPath.empty()) { gopts.push_back({"log", logPath}); gopts.push_back({"log-level", "warn"}); }
     aria2::Session* s = aria2::sessionNew(gopts, cfg);
-    if (!s) { running = false; return; }
+    {
+        std::lock_guard<std::mutex> l(mu);
+        initOk = (s != nullptr); initDone = true;
+        if (!s) running = false;
+        cv.notify_all();
+    }
+    if (!s) { aria2::libraryDeinit(); return; }
 
     while (!stopFlag) {
         // drain commands
@@ -92,13 +102,16 @@ void loop(std::string logPath) {
                 aria2::A2Gid gid = 0;
                 std::vector<std::string> uris{r.url};
                 int rc = aria2::addUri(s, &gid, uris, o);
-                Snap& sn = snaps[r.id];
-                if (rc != 0) { sn.state = 3; sn.error = -1; } else { sn.gid = gid; sn.state = 0; }
+                auto it = snaps.find(r.id);
+                if (it == snaps.end()) { if (rc == 0) aria2::removeDownload(s, gid, true); continue; }  // forgotten while queued
+                Snap& sn = it->second;
+                if (rc != 0) { sn.state = 3; sn.error = -1; sn.finalized = true; } else { sn.gid = gid; sn.state = 0; }
             }
             while (!cancels.empty()) {
-                int id = cancels.front(); cancels.pop_front();
-                auto it = snaps.find(id);
-                if (it != snaps.end() && it->second.gid) { aria2::removeDownload(s, it->second.gid, true); if (it->second.state < 2) it->second.state = 4; }
+                uint64_t g = cancels.front(); cancels.pop_front();
+                aria2::removeDownload(s, g, true);
+                for (auto& kv : snaps)
+                    if (kv.second.gid == g && kv.second.state < 2) { kv.second.state = 4; }
             }
         }
         int rc = aria2::run(s, aria2::RUN_ONCE);
@@ -107,7 +120,7 @@ void loop(std::string logPath) {
             std::lock_guard<std::mutex> l(mu);
             for (auto& kv : snaps) {
                 Snap& sn = kv.second;
-                if (!sn.gid || sn.state >= 2) continue;
+                if (!sn.gid || sn.finalized) continue;
                 aria2::DownloadHandle* h = aria2::getDownloadHandle(s, sn.gid);
                 if (!h) continue;
                 sn.total = h->getTotalLength();
@@ -119,6 +132,7 @@ void loop(std::string logPath) {
                 else if (st == aria2::DOWNLOAD_COMPLETE) sn.state = 2;
                 else if (st == aria2::DOWNLOAD_ERROR) sn.state = 3;
                 else if (st == aria2::DOWNLOAD_REMOVED) sn.state = 4;
+                if (sn.state >= 2) sn.finalized = true;
                 aria2::deleteDownloadHandle(h);
             }
         }
@@ -133,24 +147,30 @@ void loop(std::string logPath) {
 }
 } // namespace
 
-// Start the worker. Returns 1 on success. logPath may be NULL.
+// Start the worker and wait until the aria2 session exists. Returns 1 on success, 0 if the session could not be created.
 A2API int a2_start(const char* logPath) {
-    if (running.exchange(true)) return 1;
-    stopFlag = false;
+    std::unique_lock<std::mutex> l(mu);
+    if (running) return initOk ? 1 : 0;
+    if (worker.joinable()) { l.unlock(); worker.join(); l.lock(); }   // a previous worker that exited on its own
+    running = true; stopFlag = false; initDone = false; initOk = false;
     worker = std::thread(loop, std::string(logPath ? logPath : ""));
-    return 1;
+    cv.wait(l, [] { return initDone; });
+    return initOk ? 1 : 0;
 }
 A2API void a2_stop() {
-    if (!running) return;
     stopFlag = true; cv.notify_all();
     if (worker.joinable()) worker.join();
 }
-// Queue a download; returns a handle id (>0) to poll.
+// Queue a download; returns a handle id (>0) to poll, or -1 if the worker is not running.
 A2API int a2_add(const char* url, const char* dir, const char* outName, int connections, int64_t speedLimit, int checkCert) {
     std::lock_guard<std::mutex> l(mu);
+    if (!running || !initOk) return -1;
+    if (!url || !dir || !outName) return -1;
     int id = nextId++;
     snaps[id] = Snap();
-    queue.push_back({id, url, dir, outName, connections < 1 ? 1 : connections, speedLimit, checkCert != 0});
+    // aria2 rejects max-connection-per-server outside 1..16 (the whole addUri fails), so clamp here
+    int conns = connections < 1 ? 1 : connections > 16 ? 16 : connections;
+    queue.push_back({id, url, dir, outName, conns, speedLimit, checkCert != 0});
     cv.notify_all();
     return id;
 }
@@ -162,5 +182,16 @@ A2API int a2_poll(int id, int64_t* done, int64_t* total, int64_t* speed, int* er
     *done = it->second.done; *total = it->second.total; *speed = it->second.speed; *errorCode = it->second.error;
     return it->second.state;
 }
-A2API void a2_cancel(int id) { std::lock_guard<std::mutex> l(mu); cancels.push_back(id); cv.notify_all(); }
-A2API void a2_forget(int id) { std::lock_guard<std::mutex> l(mu); snaps.erase(id); }
+// Remove an unfinished download. Safe to call right before a2_forget: the gid is handed to the worker, not looked up later.
+static void cancelLocked(int id) {
+    for (auto q = queue.begin(); q != queue.end(); ++q)
+        if (q->id == id) { queue.erase(q); auto it = snaps.find(id); if (it != snaps.end()) { it->second.state = 4; it->second.finalized = true; } return; }
+    auto it = snaps.find(id);
+    if (it != snaps.end() && it->second.gid && it->second.state < 2) { cancels.push_back(it->second.gid); cv.notify_all(); }
+}
+A2API void a2_cancel(int id) { std::lock_guard<std::mutex> l(mu); cancelLocked(id); }
+A2API void a2_forget(int id) {
+    std::lock_guard<std::mutex> l(mu);
+    cancelLocked(id);          // a forgotten, unfinished download must not keep running in the background
+    snaps.erase(id);
+}

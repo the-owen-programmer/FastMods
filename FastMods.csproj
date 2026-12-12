@@ -10,9 +10,12 @@
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <NoStdLib>true</NoStdLib>
     <EnableTargetingPackDownload>false</EnableTargetingPackDownload>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>CS8632;CS0436;CS0618;CA1416</NoWarn>
+    <!-- EmbedNative=false (default): a2native.dll ships as its own file (UserLibs/ in the package) and is loaded from disk.
+         EmbedNative=true: the old single-file build, a2native.dll is embedded in FastMods.dll and extracted to UserData/FastMods on first use. -->
+    <EmbedNative Condition="'$(EmbedNative)' == ''">false</EmbedNative>
+    <DefineConstants Condition="'$(EmbedNative)' == 'true'">$(DefineConstants);EMBED_NATIVE</DefineConstants>
     <!-- Default: dependencies fetched by tools/fetch-deps.sh into deps/ plus the committed stubs in stubs/.
          With BONELAB_DIR set, the real game install is used instead (that is how the stubs are made). -->
     <GAME>$(BONELAB_DIR)</GAME>
@@ -40,6 +43,11 @@
     <Reference Include="$(IL2)/Il2CppUniTask.dll" />
     <Reference Include="$(IL2)/UnityEngine.CoreModule.dll" />
     <Reference Include="$(FUSION)" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EmbedNative)' == 'true'">
     <EmbeddedResource Include="native/a2native.dll" LogicalName="a2native.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EmbedNative)' != 'true'">
+    <None Include="native/a2native.dll" Link="a2native.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

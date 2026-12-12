@@ -1,0 +1,7 @@
+{
+  "name": "FastMods",
+  "version_number": "1.0.1",
+  "website_url": "https://github.com/the-owen-programmer/FastMods",
+  "description": "Much faster mod.io downloads for BONELAB (and Fusion lobbies): multi-connection downloads (libaria2), parallel unzip, no more main-thread stalls.",
+  "dependencies": []
+}
